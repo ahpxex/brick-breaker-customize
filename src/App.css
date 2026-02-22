@@ -9,3 +9,62 @@ html, body, #root {
 canvas {
   display: block;
 }
+
+.toolbar {
+  position: fixed;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: rgba(0, 0, 0, 0.55);
+  backdrop-filter: blur(8px);
+  padding: 5px 10px;
+  border-radius: 20px;
+  z-index: 10;
+}
+
+.tb-btn {
+  background: rgba(255, 255, 255, 0.1);
+  color: #e7eff8;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 12px;
+  padding: 4px 12px;
+  font: 500 13px "Avenir Next", "Segoe UI", sans-serif;
+  cursor: pointer;
+}
+
+.tb-btn:hover {
+  background: rgba(255, 255, 255, 0.2);
+}
+
+.tb-btn.active {
+  background: rgba(255, 255, 255, 0.25);
+  border-color: rgba(255, 255, 255, 0.4);
+}
+
+.tb-btn.play-btn {
+  background: rgba(80, 200, 120, 0.3);
+  border-color: rgba(80, 200, 120, 0.5);
+}
+
+.tb-btn.play-btn:hover {
+  background: rgba(80, 200, 120, 0.45);
+}
+
+.tb-select {
+  background: rgba(255, 255, 255, 0.1);
+  color: #e7eff8;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 12px;
+  padding: 4px 8px;
+  font: 500 13px "Avenir Next", "Segoe UI", sans-serif;
+  cursor: pointer;
+}
+
+.tb-sep {
+  width: 1px;
+  height: 18px;
+  background: rgba(255, 255, 255, 0.15);
+}

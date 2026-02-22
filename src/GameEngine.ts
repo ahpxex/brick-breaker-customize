@@ -1,4 +1,4 @@
-import type { Ball, Brick, GameState } from './types'
+import type { Ball, Brick, CellType, GameState } from './types'
 import {
   BALL_R, BALL_SPEED, PADDLE_W, PADDLE_H,
   BRICK_GAP, BRICK_SIZE, BRICK_TOP,
@@ -19,6 +19,9 @@ export class GameEngine {
   lives = INITIAL_LIVES
   state: GameState = 'idle'
   private stuck = true
+  private grid: CellType[] | null = null
+  private gridCols = 0
+  private gridRows = 0
 
   resize(w: number, h: number) {
     this.W = w
@@ -27,13 +30,39 @@ export class GameEngine {
     this.reset()
   }
 
+  loadGrid(grid: CellType[], cols: number, rows: number) {
+    this.grid = grid
+    this.gridCols = cols
+    this.gridRows = rows
+  }
+
   reset() {
     this.paddleX = (this.W - PADDLE_W) / 2
     this.score = 0
     this.lives = INITIAL_LIVES
     this.state = 'idle'
     this.stickBall()
-    this.buildBricks()
+    if (this.grid) this.buildFromGrid()
+    else this.buildBricks()
+  }
+
+  private buildFromGrid() {
+    this.bricks = []
+    const step = BRICK_SIZE + BRICK_GAP
+    for (let r = 0; r < this.gridRows; r++) {
+      const hue = (r / this.gridRows) * 300
+      for (let c = 0; c < this.gridCols; c++) {
+        const cell = this.grid![r * this.gridCols + c]
+        if (cell === 0) continue
+        this.bricks.push({
+          x: BRICK_GAP + c * step,
+          y: BRICK_TOP + r * step,
+          alive: true,
+          hue,
+          solid: cell === 2,
+        })
+      }
+    }
   }
 
   private buildBricks() {
@@ -50,6 +79,7 @@ export class GameEngine {
           y: BRICK_TOP + r * step,
           alive: true,
           hue,
+          solid: false,
         })
       }
     }
@@ -111,8 +141,10 @@ export class GameEngine {
       const dx = b.x - nx
       const dy = b.y - ny
       if (dx * dx + dy * dy <= BALL_R * BALL_R) {
-        brick.alive = false
-        this.score += 10
+        if (!brick.solid) {
+          brick.alive = false
+          this.score += 10
+        }
         if (Math.abs(dx) > Math.abs(dy)) b.dx *= -1
         else b.dy *= -1
         break
@@ -125,6 +157,6 @@ export class GameEngine {
       else this.stickBall()
     }
 
-    if (this.bricks.every(br => !br.alive)) this.state = 'won'
+    if (this.bricks.every(br => br.solid || !br.alive)) this.state = 'won'
   }
 }
