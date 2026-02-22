@@ -147,11 +147,13 @@ export function Game() {
       engine.launch()
       stateRef.current.mode = 'game'
       setMode('game')
+      canvas.requestPointerLock()
     }
 
     const backToEditor = () => {
       stateRef.current.mode = 'editor'
       setMode('editor')
+      if (document.pointerLockElement === canvas) document.exitPointerLock()
     }
 
     const onPointerDown = (e: PointerEvent) => {
@@ -168,7 +170,6 @@ export function Game() {
           dragEnd = cell
         }
       } else {
-        mouseX = e.clientX
         if (engine.state === 'idle') {
           engine.state = 'playing'
           engine.launch()
@@ -190,7 +191,7 @@ export function Game() {
           dragEnd = cell
         }
       } else {
-        mouseX = e.clientX
+        mouseX += e.movementX
       }
     }
 
