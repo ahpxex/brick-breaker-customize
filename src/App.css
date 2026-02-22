@@ -68,3 +68,25 @@ canvas {
   height: 18px;
   background: rgba(255, 255, 255, 0.15);
 }
+
+.tb-label {
+  color: #aab8c9;
+  font: 500 12px "Avenir Next", "Segoe UI", sans-serif;
+  user-select: none;
+}
+
+.tb-range {
+  width: 60px;
+  accent-color: #e7eff8;
+}
+
+.shortcut-hint {
+  position: fixed;
+  bottom: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  color: rgba(255, 255, 255, 0.35);
+  font: 400 12px "Avenir Next", "Segoe UI", sans-serif;
+  pointer-events: none;
+  user-select: none;
+}

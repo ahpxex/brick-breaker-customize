@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { GameEngine } from '../GameEngine'
-import type { CellType, EditorTool } from '../types'
+import type { CellType, DrawMode, EditorTool } from '../types'
 import {
   BALL_R, PADDLE_W, PADDLE_H, PADDLE_SPEED, BRICK_SIZE, BRICK_GAP, BRICK_TOP,
 } from '../constants'
@@ -17,11 +17,20 @@ export function Game() {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const [mode, setMode] = useState<'editor' | 'game'>('editor')
   const [tool, setTool] = useState<EditorTool>('pen')
+  const [drawMode, setDrawMode] = useState<DrawMode>('free')
+  const [radius, setRadius] = useState(0)
   const [preset, setPreset] = useState('Full')
-  const stateRef = useRef({ mode: 'editor' as 'editor' | 'game', tool: 'pen' as EditorTool })
+  const stateRef = useRef({
+    mode: 'editor' as 'editor' | 'game',
+    tool: 'pen' as EditorTool,
+    drawMode: 'free' as DrawMode,
+    radius: 0,
+  })
 
   useEffect(() => { stateRef.current.mode = mode }, [mode])
   useEffect(() => { stateRef.current.tool = tool }, [tool])
+  useEffect(() => { stateRef.current.drawMode = drawMode }, [drawMode])
+  useEffect(() => { stateRef.current.radius = radius }, [radius])
 
   useEffect(() => {
     const canvas = canvasRef.current!
@@ -31,11 +40,23 @@ export function Game() {
     let cols = 0, rows = 0
     let grid: CellType[] = []
     let hoverCell = { c: -1, r: -1 }
+    let dragStart: { c: number; r: number } | null = null
+    let dragEnd: { c: number; r: number } | null = null
+
+    // undo/redo
+    const undoStack: CellType[][] = []
+    const redoStack: CellType[][] = []
+    const pushUndo = () => {
+      undoStack.push([...grid])
+      redoStack.length = 0
+    }
 
     const initGrid = (w: number, h: number) => {
       const d = getGridDims(w, h)
       cols = d.cols; rows = d.rows
       grid = presets['Full'](cols, rows)
+      undoStack.length = 0
+      redoStack.length = 0
     }
 
     const resize = () => {
@@ -59,11 +80,38 @@ export function Game() {
       return null
     }
 
-    const paint = (ex: number, ey: number) => {
-      const cell = cellAt(ex, ey)
-      if (!cell) return
+    const cellValue = (): CellType => {
       const t = stateRef.current.tool
-      grid[cell.r * cols + cell.c] = t === 'pen' ? 1 : t === 'solid' ? 2 : 0
+      return t === 'pen' ? 1 : t === 'solid' ? 2 : 0
+    }
+
+    // sub-grid: block size = radius + 1
+    const blockRange = (cc: number, rc: number) => {
+      const bs = stateRef.current.radius + 1
+      const bc = Math.floor(cc / bs) * bs
+      const br = Math.floor(rc / bs) * bs
+      return {
+        minC: bc, minR: br,
+        maxC: Math.min(bc + bs - 1, cols - 1),
+        maxR: Math.min(br + bs - 1, rows - 1),
+      }
+    }
+
+    const paintAt = (cc: number, rc: number) => {
+      const { minC, minR, maxC, maxR } = blockRange(cc, rc)
+      const v = cellValue()
+      for (let r = minR; r <= maxR; r++)
+        for (let c = minC; c <= maxC; c++)
+          grid[r * cols + c] = v
+    }
+
+    const fillRect = (c1: number, r1: number, c2: number, r2: number) => {
+      const minC = Math.max(0, Math.min(c1, c2)), maxC = Math.min(cols - 1, Math.max(c1, c2))
+      const minR = Math.max(0, Math.min(r1, r2)), maxR = Math.min(rows - 1, Math.max(r1, r2))
+      const v = cellValue()
+      for (let r = minR; r <= maxR; r++)
+        for (let c = minC; c <= maxC; c++)
+          grid[r * cols + c] = v
     }
 
     const startGame = () => {
@@ -80,8 +128,16 @@ export function Game() {
 
     const onPointerDown = (e: PointerEvent) => {
       if (stateRef.current.mode === 'editor') {
-        painting = true
-        paint(e.clientX, e.clientY)
+        const cell = cellAt(e.clientX, e.clientY)
+        if (!cell) return
+        if (stateRef.current.drawMode === 'free') {
+          pushUndo()
+          painting = true
+          paintAt(cell.c, cell.r)
+        } else {
+          dragStart = cell
+          dragEnd = cell
+        }
       } else {
         mouseX = e.clientX
         if (engine.state === 'idle') {
@@ -97,15 +153,62 @@ export function Game() {
       if (stateRef.current.mode === 'editor') {
         const cell = cellAt(e.clientX, e.clientY)
         hoverCell = cell || { c: -1, r: -1 }
-        if (painting) paint(e.clientX, e.clientY)
+        if (stateRef.current.drawMode === 'free' && painting && cell) {
+          paintAt(cell.c, cell.r)
+        } else if (stateRef.current.drawMode === 'area' && dragStart && cell) {
+          dragEnd = cell
+        }
       } else {
         mouseX = e.clientX
       }
     }
 
-    const onPointerUp = () => { painting = false }
+    const onPointerUp = () => {
+      if (stateRef.current.drawMode === 'area' && dragStart && dragEnd) {
+        pushUndo()
+        fillRect(dragStart.c, dragStart.r, dragEnd.c, dragEnd.r)
+        dragStart = null
+        dragEnd = null
+      }
+      painting = false
+    }
 
     const onKeyDown = (e: KeyboardEvent) => {
+      if (stateRef.current.mode === 'editor') {
+        // undo: Ctrl+Z / Cmd+Z
+        if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.code === 'KeyZ') {
+          e.preventDefault()
+          if (undoStack.length) {
+            redoStack.push([...grid])
+            grid = undoStack.pop()!
+          }
+          return
+        }
+        // redo: Ctrl+Shift+Z / Cmd+Shift+Z
+        if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.code === 'KeyZ') {
+          e.preventDefault()
+          if (redoStack.length) {
+            undoStack.push([...grid])
+            grid = redoStack.pop()!
+          }
+          return
+        }
+        // radius shortcuts
+        if (e.key === '=' || e.key === '+') {
+          e.preventDefault()
+          const nr = Math.min(stateRef.current.radius + 1, 10)
+          stateRef.current.radius = nr
+          setRadius(nr)
+          return
+        }
+        if (e.key === '-') {
+          e.preventDefault()
+          const nr = Math.max(stateRef.current.radius - 1, 0)
+          stateRef.current.radius = nr
+          setRadius(nr)
+          return
+        }
+      }
       if (stateRef.current.mode === 'game') {
         if (e.code === 'ArrowLeft' || e.code === 'ArrowRight') {
           keys.add(e.code); e.preventDefault()
@@ -126,11 +229,17 @@ export function Game() {
     window.addEventListener('keyup', onKeyUp)
     window.addEventListener('resize', resize)
 
-    // expose for React state setters
     ;(window as any).__bb_startGame = startGame
     ;(window as any).__bb_backToEditor = backToEditor
     ;(window as any).__bb_setGrid = (name: string) => {
+      pushUndo()
       grid = presets[name](cols, rows)
+    }
+    ;(window as any).__bb_undo = () => {
+      if (undoStack.length) { redoStack.push([...grid]); grid = undoStack.pop()! }
+    }
+    ;(window as any).__bb_redo = () => {
+      if (redoStack.length) { undoStack.push([...grid]); grid = redoStack.pop()! }
     }
 
     const draw = () => {
@@ -141,6 +250,22 @@ export function Game() {
 
       if (stateRef.current.mode === 'editor') {
         const step = BRICK_SIZE + BRICK_GAP
+        const bs = stateRef.current.radius + 1
+
+        // draw sub-grid lines when radius > 0
+        if (bs > 1) {
+          ctx.strokeStyle = 'rgba(255,255,255,0.08)'
+          ctx.lineWidth = 1
+          for (let c = bs; c < cols; c += bs) {
+            const x = BRICK_GAP + c * step - BRICK_GAP / 2
+            ctx.beginPath(); ctx.moveTo(x, BRICK_TOP); ctx.lineTo(x, BRICK_TOP + rows * step); ctx.stroke()
+          }
+          for (let r = bs; r < rows; r += bs) {
+            const y = BRICK_TOP + r * step - BRICK_GAP / 2
+            ctx.beginPath(); ctx.moveTo(BRICK_GAP, y); ctx.lineTo(BRICK_GAP + cols * step, y); ctx.stroke()
+          }
+        }
+
         for (let r = 0; r < rows; r++) {
           const hue = (r / rows) * 300
           for (let c = 0; c < cols; c++) {
@@ -162,16 +287,29 @@ export function Game() {
             }
           }
         }
-        // hover highlight
-        if (hoverCell.c >= 0 && hoverCell.r >= 0) {
-          const hx = BRICK_GAP + hoverCell.c * step
-          const hy = BRICK_TOP + hoverCell.r * step
-          ctx.strokeStyle = 'rgba(255,255,255,0.5)'
-          ctx.lineWidth = 1
-          ctx.strokeRect(hx, hy, BRICK_SIZE, BRICK_SIZE)
+
+        // hover / preview highlight
+        ctx.strokeStyle = 'rgba(255,255,255,0.5)'
+        ctx.lineWidth = 1
+        if (stateRef.current.drawMode === 'free' && hoverCell.c >= 0) {
+          const { minC, minR, maxC, maxR } = blockRange(hoverCell.c, hoverCell.r)
+          const rx = BRICK_GAP + minC * step
+          const ry = BRICK_TOP + minR * step
+          const rw = (maxC - minC + 1) * step - BRICK_GAP
+          const rh = (maxR - minR + 1) * step - BRICK_GAP
+          ctx.strokeRect(rx, ry, rw, rh)
+        } else if (stateRef.current.drawMode === 'area' && dragStart && dragEnd) {
+          const minC = Math.min(dragStart.c, dragEnd.c), maxC = Math.max(dragStart.c, dragEnd.c)
+          const minR = Math.min(dragStart.r, dragEnd.r), maxR = Math.max(dragStart.r, dragEnd.r)
+          const rx = BRICK_GAP + minC * step
+          const ry = BRICK_TOP + minR * step
+          const rw = (maxC - minC + 1) * step - BRICK_GAP
+          const rh = (maxR - minR + 1) * step - BRICK_GAP
+          ctx.strokeRect(rx, ry, rw, rh)
+        } else if (stateRef.current.drawMode === 'area' && hoverCell.c >= 0) {
+          ctx.strokeRect(BRICK_GAP + hoverCell.c * step, BRICK_TOP + hoverCell.r * step, BRICK_SIZE, BRICK_SIZE)
         }
       } else {
-        // game mode drawing
         for (const brick of engine.bricks) {
           if (!brick.alive) continue
           if (brick.solid) {
@@ -262,6 +400,8 @@ export function Game() {
       delete (window as any).__bb_startGame
       delete (window as any).__bb_backToEditor
       delete (window as any).__bb_setGrid
+      delete (window as any).__bb_undo
+      delete (window as any).__bb_redo
     }
   }, [])
 
@@ -285,6 +425,25 @@ export function Game() {
               >{t.label}</button>
             ))}
             <span className="tb-sep" />
+            <button
+              className={`tb-btn${drawMode === 'free' ? ' active' : ''}`}
+              onClick={() => setDrawMode('free')}
+            >Free</button>
+            <button
+              className={`tb-btn${drawMode === 'area' ? ' active' : ''}`}
+              onClick={() => setDrawMode('area')}
+            >Area</button>
+            <span className="tb-sep" />
+            <label className="tb-label" title="Press +/- to adjust">R:{radius}</label>
+            <input
+              type="range" min={0} max={10} value={radius}
+              className="tb-range"
+              onChange={e => setRadius(Number(e.target.value))}
+            />
+            <span className="tb-sep" />
+            <button className="tb-btn" onClick={() => (window as any).__bb_undo?.()}>Undo</button>
+            <button className="tb-btn" onClick={() => (window as any).__bb_redo?.()}>Redo</button>
+            <span className="tb-sep" />
             <select
               className="tb-select"
               value={preset}
@@ -306,6 +465,11 @@ export function Game() {
           </button>
         )}
       </div>
+      {mode === 'editor' && (
+        <div className="shortcut-hint">
+          Ctrl+Z undo / Ctrl+Shift+Z redo / +/- radius
+        </div>
+      )}
     </div>
   )
 }

@@ -20,3 +20,4 @@ export interface Paddle {
 export type GameState = 'idle' | 'playing' | 'won' | 'lost'
 export type CellType = 0 | 1 | 2 // empty / normal / solid
 export type EditorTool = 'pen' | 'solid' | 'eraser'
+export type DrawMode = 'free' | 'area'
