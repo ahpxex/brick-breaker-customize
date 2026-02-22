@@ -1,0 +1,69 @@
+:root {
+  font-family: 'Avenir Next', 'Segoe UI', 'SF Pro Display', 'Helvetica Neue', sans-serif;
+  line-height: 1.45;
+  font-weight: 400;
+
+  --bg: #edf2f8;
+  --bg-accent: #d9e4f2;
+  --panel-bg: #ffffff;
+  --panel-bg-muted: #f8fbff;
+  --surface-strong: #f4f7fc;
+  --panel-border: #d3dde9;
+  --panel-border-strong: #b8c9dc;
+  --text-main: #0f172a;
+  --text-muted: #4a5b73;
+  --accent: #0d5ca9;
+  --accent-contrast: #f8fbff;
+
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0a111b;
+    --bg-accent: #111f31;
+    --panel-bg: #152131;
+    --panel-bg-muted: #1a2a3f;
+    --surface-strong: #1d3047;
+    --panel-border: #2a415e;
+    --panel-border-strong: #3a577a;
+    --text-main: #e7eff8;
+    --text-muted: #aab8c9;
+    --accent: #47a7ff;
+    --accent-contrast: #051528;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  min-height: 100%;
+}
+
+body {
+  margin: 0;
+  min-width: 320px;
+  background:
+    radial-gradient(circle at 20% 20%, color-mix(in oklab, var(--bg-accent) 65%, transparent), transparent 35%),
+    radial-gradient(circle at 80% 0%, color-mix(in oklab, var(--bg-accent) 50%, transparent), transparent 40%),
+    var(--bg);
+  color: var(--text-main);
+}
+
+a {
+  color: inherit;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+}
