@@ -12,7 +12,7 @@ export const presets: Record<string, PresetFn> = {
   Cross: (cols, rows) => Array.from({ length: cols * rows }, (_, i) => {
     const c = i % cols, r = Math.floor(i / cols)
     const mc = Math.floor(cols / 2), mr = Math.floor(rows / 2)
-    return (Math.abs(c - mc) <= 1 || Math.abs(r - mr) <= 1) ? 1 : 0
+    return (Math.abs(c - mc) <= 1 || Math.abs(r - mr) <= 1) ? 0 : 1
   }),
   Heart: (cols, rows) => {
     const grid: CellType[] = Array(cols * rows).fill(0)

@@ -1,4 +1,4 @@
-import type { Ball, Brick, CellType, GameState } from './types'
+import type { Ball, Brick, CellType, GameState, Perk } from './types'
 import {
   BALL_R, BALL_SPEED, PADDLE_W, PADDLE_H,
   BRICK_GAP, BRICK_SIZE, BRICK_TOP,
@@ -7,13 +7,19 @@ import {
 
 const MAX_BOUNCE_ANGLE = Math.PI / 3
 const clamp = (v: number, min: number, max: number) => Math.min(Math.max(v, min), max)
+const PERK_DROP_RATE = 0.04
+const PERK_SIZE = 14
+const MAX_BALLS = 1000
+const PERK_SPEED = 120
 
 export class GameEngine {
   W = 0
   H = 0
   paddleY = 0
-  ball: Ball = { x: 0, y: 0, dx: 0, dy: 0 }
+  balls: Ball[] = []
+  get ball() { return this.balls[0] ?? { x: 0, y: 0, dx: 0, dy: 0 } }
   bricks: Brick[] = []
+  perks: Perk[] = []
   paddleX = 0
   score = 0
   lives = INITIAL_LIVES
@@ -41,6 +47,8 @@ export class GameEngine {
     this.score = 0
     this.lives = INITIAL_LIVES
     this.state = 'idle'
+    this.perks = []
+    this.balls = []
     this.stickBall()
     if (this.grid) this.buildFromGrid()
     else this.buildBricks()
@@ -87,75 +95,143 @@ export class GameEngine {
 
   private stickBall() {
     this.stuck = true
-    this.ball = {
+    this.balls = [{
       x: this.paddleX + PADDLE_W / 2,
       y: this.paddleY - BALL_R,
       dx: 0,
       dy: 0,
-    }
+    }]
   }
 
   launch() {
     if (!this.stuck) return
     this.stuck = false
     const angle = (Math.random() - 0.5) * Math.PI / 3
-    this.ball.dx = BALL_SPEED * Math.sin(angle)
-    this.ball.dy = -BALL_SPEED * Math.cos(angle)
+    this.balls[0].dx = BALL_SPEED * Math.sin(angle)
+    this.balls[0].dy = -BALL_SPEED * Math.cos(angle)
+  }
+
+  private spawnBalls(count: number) {
+    const room = MAX_BALLS - this.balls.length
+    const n = Math.min(count, room)
+    for (let i = 0; i < n; i++) {
+      const angle = (Math.random() - 0.5) * Math.PI / 2
+      this.balls.push({
+        x: this.paddleX + PADDLE_W / 2,
+        y: this.paddleY - BALL_R,
+        dx: BALL_SPEED * Math.sin(angle),
+        dy: -BALL_SPEED * Math.cos(angle),
+      })
+    }
+  }
+
+  private multiplyBalls() {
+    if (this.balls.length >= MAX_BALLS) return
+    const existing = [...this.balls]
+    for (const b of existing) {
+      if (this.balls.length >= MAX_BALLS) break
+      for (let i = 0; i < 2; i++) {
+        if (this.balls.length >= MAX_BALLS) break
+        const angle = (Math.random() - 0.5) * Math.PI / 3
+        const speed = Math.sqrt(b.dx * b.dx + b.dy * b.dy)
+        this.balls.push({
+          x: b.x, y: b.y,
+          dx: speed * Math.sin(angle),
+          dy: -speed * Math.cos(angle),
+        })
+      }
+    }
+  }
+
+  private maybeDropPerk(x: number, y: number) {
+    if (Math.random() < PERK_DROP_RATE) {
+      this.perks.push({
+        x, y,
+        dy: PERK_SPEED,
+        type: Math.random() < 0.5 ? '+3' : 'x3',
+      })
+    }
   }
 
   update(dt: number, paddleX: number) {
     this.paddleX = clamp(paddleX, 0, this.W - PADDLE_W)
 
     if (this.stuck) {
-      this.ball.x = this.paddleX + PADDLE_W / 2
-      this.ball.y = this.paddleY - BALL_R
+      this.balls[0].x = this.paddleX + PADDLE_W / 2
+      this.balls[0].y = this.paddleY - BALL_R
       return
     }
 
-    const b = this.ball
-    b.x += b.dx * dt
-    b.y += b.dy * dt
+    for (const b of this.balls) {
+      b.x += b.dx * dt
+      b.y += b.dy * dt
 
-    if (b.x - BALL_R <= 0) { b.x = BALL_R; b.dx = Math.abs(b.dx) }
-    if (b.x + BALL_R >= this.W) { b.x = this.W - BALL_R; b.dx = -Math.abs(b.dx) }
-    if (b.y - BALL_R <= 0) { b.y = BALL_R; b.dy = Math.abs(b.dy) }
+      if (b.x - BALL_R <= 0) { b.x = BALL_R; b.dx = Math.abs(b.dx) }
+      if (b.x + BALL_R >= this.W) { b.x = this.W - BALL_R; b.dx = -Math.abs(b.dx) }
+      if (b.y - BALL_R <= 0) { b.y = BALL_R; b.dy = Math.abs(b.dy) }
 
-    if (
-      b.dy > 0 &&
-      b.y + BALL_R >= this.paddleY &&
-      b.y - BALL_R <= this.paddleY + PADDLE_H &&
-      b.x >= this.paddleX &&
-      b.x <= this.paddleX + PADDLE_W
-    ) {
-      const hit = (b.x - (this.paddleX + PADDLE_W / 2)) / (PADDLE_W / 2)
-      const angle = clamp(hit, -1, 1) * MAX_BOUNCE_ANGLE
-      b.dx = BALL_SPEED * Math.sin(angle)
-      b.dy = -BALL_SPEED * Math.cos(angle)
-      b.y = this.paddleY - BALL_R
-    }
+      let hitPaddle = false
+      if (
+        b.dy > 0 &&
+        b.y + BALL_R >= this.paddleY &&
+        b.y - BALL_R <= this.paddleY + PADDLE_H &&
+        b.x >= this.paddleX &&
+        b.x <= this.paddleX + PADDLE_W
+      ) {
+        const hit = (b.x - (this.paddleX + PADDLE_W / 2)) / (PADDLE_W / 2)
+        const angle = clamp(hit, -1, 1) * MAX_BOUNCE_ANGLE
+        b.dx = BALL_SPEED * Math.sin(angle)
+        b.dy = -BALL_SPEED * Math.cos(angle)
+        b.y = this.paddleY - BALL_R
+        hitPaddle = true
+      }
 
-    for (const brick of this.bricks) {
-      if (!brick.alive) continue
-      const nx = clamp(b.x, brick.x, brick.x + BRICK_SIZE)
-      const ny = clamp(b.y, brick.y, brick.y + BRICK_SIZE)
-      const dx = b.x - nx
-      const dy = b.y - ny
-      if (dx * dx + dy * dy <= BALL_R * BALL_R) {
-        if (!brick.solid) {
-          brick.alive = false
-          this.score += 10
+      if (!hitPaddle) {
+        for (const brick of this.bricks) {
+          if (!brick.alive) continue
+          const nx = clamp(b.x, brick.x, brick.x + BRICK_SIZE)
+          const ny = clamp(b.y, brick.y, brick.y + BRICK_SIZE)
+          const dx = b.x - nx
+          const dy = b.y - ny
+          if (dx * dx + dy * dy <= BALL_R * BALL_R) {
+            if (!brick.solid) {
+              brick.alive = false
+              this.score += 10
+              this.maybeDropPerk(brick.x + BRICK_SIZE / 2, brick.y + BRICK_SIZE / 2)
+            }
+            if (Math.abs(dx) > Math.abs(dy)) b.dx *= -1
+            else b.dy *= -1
+            break
+          }
         }
-        if (Math.abs(dx) > Math.abs(dy)) b.dx *= -1
-        else b.dy *= -1
-        break
       }
     }
 
-    if (b.y - BALL_R > this.H) {
+    // remove balls that fell off
+    this.balls = this.balls.filter(b => b.y - BALL_R <= this.H)
+
+    if (this.balls.length === 0) {
       this.lives--
       if (this.lives <= 0) this.state = 'lost'
       else this.stickBall()
     }
+
+    // update perks
+    for (const p of this.perks) p.y += p.dy * dt
+    // check paddle catch
+    this.perks = this.perks.filter(p => {
+      if (
+        p.y + PERK_SIZE / 2 >= this.paddleY &&
+        p.y - PERK_SIZE / 2 <= this.paddleY + PADDLE_H &&
+        p.x >= this.paddleX &&
+        p.x <= this.paddleX + PADDLE_W
+      ) {
+        if (p.type === '+3') this.spawnBalls(3)
+        else this.multiplyBalls()
+        return false
+      }
+      return p.y - PERK_SIZE / 2 <= this.H
+    })
 
     if (this.bricks.every(br => br.solid || !br.alive)) this.state = 'won'
   }

@@ -13,6 +13,13 @@ export interface Brick {
   solid: boolean
 }
 
+export interface Perk {
+  x: number
+  y: number
+  dy: number
+  type: '+3' | 'x3'
+}
+
 export interface Paddle {
   x: number
 }

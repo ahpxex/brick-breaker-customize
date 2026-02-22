@@ -16,10 +16,11 @@ function getGridDims(w: number, h: number) {
 export function Game() {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const [mode, setMode] = useState<'editor' | 'game'>('editor')
+  const [gameState, setGameState] = useState<'idle' | 'playing' | 'won' | 'lost'>('idle')
   const [tool, setTool] = useState<EditorTool>('pen')
   const [drawMode, setDrawMode] = useState<DrawMode>('free')
   const [radius, setRadius] = useState(0)
-  const [preset, setPreset] = useState('Empty')
+  const [preset, setPreset] = useState('Cross')
   const stateRef = useRef({
     mode: 'editor' as 'editor' | 'game',
     tool: 'pen' as EditorTool,
@@ -54,7 +55,7 @@ export function Game() {
     const initGrid = (w: number, h: number) => {
       const d = getGridDims(w, h)
       cols = d.cols; rows = d.rows
-      grid = presets['Empty'](cols, rows)
+      grid = presets['Cross'](cols, rows)
       undoStack.length = 0
       redoStack.length = 0
     }
@@ -154,6 +155,14 @@ export function Game() {
       stateRef.current.mode = 'editor'
       setMode('editor')
       if (document.pointerLockElement === canvas) document.exitPointerLock()
+    }
+
+    const playAgain = () => {
+      engine.reset()
+      engine.state = 'playing'
+      engine.launch()
+      setGameState('playing')
+      canvas.requestPointerLock()
     }
 
     const onPointerDown = (e: PointerEvent) => {
@@ -264,6 +273,7 @@ export function Game() {
 
     ;(window as any).__bb_startGame = startGame
     ;(window as any).__bb_backToEditor = backToEditor
+    ;(window as any).__bb_playAgain = playAgain
     ;(window as any).__bb_setGrid = (name: string) => {
       pushUndo()
       grid = presets[name](cols, rows)
@@ -351,17 +361,32 @@ export function Game() {
         ctx.fillStyle = '#ffffff'
         ctx.shadowColor = 'rgba(255,255,255,0.6)'
         ctx.shadowBlur = 10
-        ctx.beginPath()
-        ctx.arc(engine.ball.x, engine.ball.y, BALL_R, 0, Math.PI * 2)
-        ctx.fill()
+        for (const b of engine.balls) {
+          ctx.beginPath()
+          ctx.arc(b.x, b.y, BALL_R, 0, Math.PI * 2)
+          ctx.fill()
+        }
         ctx.shadowBlur = 0
+
+        // draw perks
+        for (const p of engine.perks) {
+          ctx.fillStyle = p.type === '+3' ? 'rgba(80,200,120,0.9)' : 'rgba(200,120,255,0.9)'
+          ctx.beginPath()
+          ctx.arc(p.x, p.y, 7, 0, Math.PI * 2)
+          ctx.fill()
+          ctx.fillStyle = '#fff'
+          ctx.font = 'bold 9px "Avenir Next", sans-serif'
+          ctx.textAlign = 'center'
+          ctx.textBaseline = 'middle'
+          ctx.fillText(p.type, p.x, p.y)
+        }
 
         const muted = getComputedStyle(document.documentElement).getPropertyValue('--text-muted').trim() || '#aab8c9'
         ctx.fillStyle = muted
         ctx.font = '500 14px "Avenir Next", "Segoe UI", sans-serif'
         ctx.textAlign = 'left'
         ctx.textBaseline = 'bottom'
-        ctx.fillText(`Score: ${engine.score}`, 12, canvas.height - 12)
+        ctx.fillText(`Score: ${engine.score}  Balls: ${engine.balls.length}`, 12, canvas.height - 12)
         ctx.textAlign = 'right'
         ctx.fillText(`Lives: ${engine.lives}`, canvas.width - 12, canvas.height - 12)
 
@@ -390,6 +415,7 @@ export function Game() {
       }
     }
 
+    let lastGameState = engine.state
     const loop = (time: number) => {
       const dt = lastTime ? Math.min((time - lastTime) / 1000, 0.035) : 0
       lastTime = time
@@ -399,6 +425,13 @@ export function Game() {
         if (dir !== 0) mouseX = engine.paddleX + PADDLE_W / 2 + dir * PADDLE_SPEED * dt
         if (engine.state === 'playing') engine.update(dt, mouseX - PADDLE_W / 2)
         else engine.update(0, mouseX - PADDLE_W / 2)
+        if (engine.state !== lastGameState) {
+          lastGameState = engine.state
+          setGameState(engine.state)
+          if (engine.state === 'won' || engine.state === 'lost') {
+            if (document.pointerLockElement === canvas) document.exitPointerLock()
+          }
+        }
       }
 
       draw()
@@ -417,6 +450,7 @@ export function Game() {
       window.removeEventListener('resize', resize)
       delete (window as any).__bb_startGame
       delete (window as any).__bb_backToEditor
+      delete (window as any).__bb_playAgain
       delete (window as any).__bb_setGrid
       delete (window as any).__bb_undo
       delete (window as any).__bb_redo
@@ -432,57 +466,64 @@ export function Game() {
   return (
     <div style={{ position: 'relative', width: '100%', height: '100%' }}>
       <canvas ref={canvasRef} style={{ touchAction: 'none', cursor: mode === 'editor' ? 'crosshair' : 'none' }} />
-      <div className="toolbar">
-        {mode === 'editor' ? (
-          <>
-            {tools.map(t => (
+      {(mode === 'editor' || (mode === 'game' && gameState !== 'playing')) && (
+        <div className="toolbar">
+          {mode === 'editor' ? (
+            <>
+              {tools.map(t => (
+                <button
+                  key={t.key}
+                  className={`tb-btn${tool === t.key ? ' active' : ''}`}
+                  onClick={() => setTool(t.key)}
+                >{t.label}</button>
+              ))}
+              <span className="tb-sep" />
               <button
-                key={t.key}
-                className={`tb-btn${tool === t.key ? ' active' : ''}`}
-                onClick={() => setTool(t.key)}
-              >{t.label}</button>
-            ))}
-            <span className="tb-sep" />
-            <button
-              className={`tb-btn${drawMode === 'free' ? ' active' : ''}`}
-              onClick={() => setDrawMode('free')}
-            >Free</button>
-            <button
-              className={`tb-btn${drawMode === 'area' ? ' active' : ''}`}
-              onClick={() => setDrawMode('area')}
-            >Area</button>
-            <span className="tb-sep" />
-            <label className="tb-label" title="Press +/- to adjust">R:{radius}</label>
-            <input
-              type="range" min={0} max={10} value={radius}
-              className="tb-range"
-              onChange={e => setRadius(Number(e.target.value))}
-            />
-            <span className="tb-sep" />
-            <button className="tb-btn" onClick={() => (window as any).__bb_undo?.()}>Undo</button>
-            <button className="tb-btn" onClick={() => (window as any).__bb_redo?.()}>Redo</button>
-            <span className="tb-sep" />
-            <select
-              className="tb-select"
-              value={preset}
-              onChange={e => {
-                setPreset(e.target.value)
-                ;(window as any).__bb_setGrid?.(e.target.value)
-              }}
-            >
-              {presetNames.map(n => <option key={n} value={n}>{n}</option>)}
-            </select>
-            <span className="tb-sep" />
-            <button className="tb-btn play-btn" onClick={() => (window as any).__bb_startGame?.()}>
-              Play
-            </button>
-          </>
-        ) : (
-          <button className="tb-btn" onClick={() => (window as any).__bb_backToEditor?.()}>
-            Back to Editor
-          </button>
-        )}
-      </div>
+                className={`tb-btn${drawMode === 'free' ? ' active' : ''}`}
+                onClick={() => setDrawMode('free')}
+              >Free</button>
+              <button
+                className={`tb-btn${drawMode === 'area' ? ' active' : ''}`}
+                onClick={() => setDrawMode('area')}
+              >Area</button>
+              <span className="tb-sep" />
+              <label className="tb-label" title="Press +/- to adjust">R:{radius}</label>
+              <input
+                type="range" min={0} max={10} value={radius}
+                className="tb-range"
+                onChange={e => setRadius(Number(e.target.value))}
+              />
+              <span className="tb-sep" />
+              <button className="tb-btn" onClick={() => (window as any).__bb_undo?.()}>Undo</button>
+              <button className="tb-btn" onClick={() => (window as any).__bb_redo?.()}>Redo</button>
+              <span className="tb-sep" />
+              <select
+                className="tb-select"
+                value={preset}
+                onChange={e => {
+                  setPreset(e.target.value)
+                  ;(window as any).__bb_setGrid?.(e.target.value)
+                }}
+              >
+                {presetNames.map(n => <option key={n} value={n}>{n}</option>)}
+              </select>
+              <span className="tb-sep" />
+              <button className="tb-btn play-btn" onClick={() => (window as any).__bb_startGame?.()}>
+                Play
+              </button>
+            </>
+          ) : (
+            <>
+              <button className="tb-btn" onClick={() => (window as any).__bb_backToEditor?.()}>
+                Back to Editor
+              </button>
+              <button className="tb-btn play-btn" onClick={() => (window as any).__bb_playAgain?.()}>
+                Play Again
+              </button>
+            </>
+          )}
+        </div>
+      )}
       {mode === 'editor' && (
         <div className="shortcut-hint">
           Ctrl+Z undo / Ctrl+Shift+Z redo / +/- radius
