@@ -23,6 +23,7 @@ export class GameEngine {
   paddleX = 0
   score = 0
   lives = INITIAL_LIVES
+  ballSpeed = BALL_SPEED
   state: GameState = 'idle'
   private stuck = true
   private grid: CellType[] | null = null
@@ -107,8 +108,8 @@ export class GameEngine {
     if (!this.stuck) return
     this.stuck = false
     const angle = (Math.random() - 0.5) * Math.PI / 3
-    this.balls[0].dx = BALL_SPEED * Math.sin(angle)
-    this.balls[0].dy = -BALL_SPEED * Math.cos(angle)
+    this.balls[0].dx = this.ballSpeed * Math.sin(angle)
+    this.balls[0].dy = -this.ballSpeed * Math.cos(angle)
   }
 
   private spawnBalls(count: number) {
@@ -119,8 +120,8 @@ export class GameEngine {
       this.balls.push({
         x: this.paddleX + PADDLE_W / 2,
         y: this.paddleY - BALL_R,
-        dx: BALL_SPEED * Math.sin(angle),
-        dy: -BALL_SPEED * Math.cos(angle),
+        dx: this.ballSpeed * Math.sin(angle),
+        dy: -this.ballSpeed * Math.cos(angle),
       })
     }
   }
@@ -180,8 +181,8 @@ export class GameEngine {
       ) {
         const hit = (b.x - (this.paddleX + PADDLE_W / 2)) / (PADDLE_W / 2)
         const angle = clamp(hit, -1, 1) * MAX_BOUNCE_ANGLE
-        b.dx = BALL_SPEED * Math.sin(angle)
-        b.dy = -BALL_SPEED * Math.cos(angle)
+        b.dx = this.ballSpeed * Math.sin(angle)
+        b.dy = -this.ballSpeed * Math.cos(angle)
         b.y = this.paddleY - BALL_R
         hitPaddle = true
       }

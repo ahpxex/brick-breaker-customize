@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import { GameEngine } from '../GameEngine'
 import type { CellType, DrawMode, EditorTool } from '../types'
 import {
-  BALL_R, PADDLE_W, PADDLE_H, PADDLE_SPEED, BRICK_SIZE, BRICK_GAP, BRICK_TOP,
+  BALL_R, BALL_SPEED, PADDLE_W, PADDLE_H, PADDLE_SPEED, BRICK_SIZE, BRICK_GAP, BRICK_TOP,
+  INITIAL_LIVES,
 } from '../constants'
 import { presets, presetNames } from '../presets'
 
@@ -21,17 +22,23 @@ export function Game() {
   const [drawMode, setDrawMode] = useState<DrawMode>('free')
   const [radius, setRadius] = useState(0)
   const [preset, setPreset] = useState('Cross')
+  const [lives, setLives] = useState(INITIAL_LIVES)
+  const [speed, setSpeed] = useState(BALL_SPEED)
   const stateRef = useRef({
     mode: 'editor' as 'editor' | 'game',
     tool: 'pen' as EditorTool,
     drawMode: 'free' as DrawMode,
     radius: 0,
+    lives: INITIAL_LIVES,
+    speed: BALL_SPEED,
   })
 
   useEffect(() => { stateRef.current.mode = mode }, [mode])
   useEffect(() => { stateRef.current.tool = tool }, [tool])
   useEffect(() => { stateRef.current.drawMode = drawMode }, [drawMode])
   useEffect(() => { stateRef.current.radius = radius }, [radius])
+  useEffect(() => { stateRef.current.lives = lives }, [lives])
+  useEffect(() => { stateRef.current.speed = speed }, [speed])
 
   useEffect(() => {
     const canvas = canvasRef.current!
@@ -144,6 +151,8 @@ export function Game() {
     const startGame = () => {
       engine.loadGrid([...grid], cols, rows)
       engine.reset()
+      engine.lives = stateRef.current.lives
+      engine.ballSpeed = stateRef.current.speed
       engine.state = 'playing'
       engine.launch()
       stateRef.current.mode = 'game'
@@ -159,6 +168,8 @@ export function Game() {
 
     const playAgain = () => {
       engine.reset()
+      engine.lives = stateRef.current.lives
+      engine.ballSpeed = stateRef.current.speed
       engine.state = 'playing'
       engine.launch()
       setGameState('playing')
@@ -283,6 +294,15 @@ export function Game() {
     }
     ;(window as any).__bb_redo = () => {
       if (redoStack.length) { undoStack.push([...grid]); grid = redoStack.pop()! }
+    }
+    ;(window as any).__bb_setLives = (n: number) => { engine.lives = n }
+    ;(window as any).__bb_setSpeed = (n: number) => {
+      const old = engine.ballSpeed
+      engine.ballSpeed = n
+      if (old > 0) {
+        const ratio = n / old
+        for (const b of engine.balls) { b.dx *= ratio; b.dy *= ratio }
+      }
     }
 
     const draw = () => {
@@ -454,6 +474,8 @@ export function Game() {
       delete (window as any).__bb_setGrid
       delete (window as any).__bb_undo
       delete (window as any).__bb_redo
+      delete (window as any).__bb_setLives
+      delete (window as any).__bb_setSpeed
     }
   }, [])
 
@@ -507,6 +529,27 @@ export function Game() {
               >
                 {presetNames.map(n => <option key={n} value={n}>{n}</option>)}
               </select>
+              <span className="tb-sep" />
+              <label className="tb-label">Lives:{lives}</label>
+              <input
+                type="range" min={1} max={20} value={lives}
+                className="tb-range"
+                onChange={e => {
+                  const v = Number(e.target.value)
+                  setLives(v)
+                  ;(window as any).__bb_setLives?.(v)
+                }}
+              />
+              <label className="tb-label">Speed:{speed}</label>
+              <input
+                type="range" min={100} max={1500} step={50} value={speed}
+                className="tb-range"
+                onChange={e => {
+                  const v = Number(e.target.value)
+                  setSpeed(v)
+                  ;(window as any).__bb_setSpeed?.(v)
+                }}
+              />
               <span className="tb-sep" />
               <button className="tb-btn play-btn" onClick={() => (window as any).__bb_startGame?.()}>
                 Play

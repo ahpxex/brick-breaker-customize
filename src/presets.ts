@@ -17,10 +17,11 @@ export const presets: Record<string, PresetFn> = {
   Heart: (cols, rows) => {
     const grid: CellType[] = Array(cols * rows).fill(0)
     const cx = cols / 2, cy = rows / 2
+    const s = Math.min(cols, rows) / 2
     for (let r = 0; r < rows; r++) {
       for (let c = 0; c < cols; c++) {
-        const x = (c - cx) / (cols / 2) * 2
-        const y = (r - cy) / (rows / 2) * 2
+        const x = (c - cx) / s
+        const y = -(r - cy) / s
         const v = (x * x + y * y - 1) ** 3 - x * x * y * y * y
         if (v <= 0) grid[r * cols + c] = 1
       }
