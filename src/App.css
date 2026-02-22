@@ -12,7 +12,8 @@ canvas {
 
 .toolbar {
   position: fixed;
-  top: 10px;
+  bottom: 50px;
+  top: auto;
   left: 50%;
   transform: translateX(-50%);
   display: flex;
@@ -82,9 +83,10 @@ canvas {
 
 .shortcut-hint {
   position: fixed;
-  bottom: 10px;
+  bottom: 30px;
   left: 50%;
   transform: translateX(-50%);
+  white-space: nowrap;
   color: rgba(255, 255, 255, 0.35);
   font: 400 12px "Avenir Next", "Segoe UI", sans-serif;
   pointer-events: none;

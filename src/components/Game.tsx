@@ -19,7 +19,7 @@ export function Game() {
   const [tool, setTool] = useState<EditorTool>('pen')
   const [drawMode, setDrawMode] = useState<DrawMode>('free')
   const [radius, setRadius] = useState(0)
-  const [preset, setPreset] = useState('Full')
+  const [preset, setPreset] = useState('Empty')
   const stateRef = useRef({
     mode: 'editor' as 'editor' | 'game',
     tool: 'pen' as EditorTool,
@@ -54,7 +54,7 @@ export function Game() {
     const initGrid = (w: number, h: number) => {
       const d = getGridDims(w, h)
       cols = d.cols; rows = d.rows
-      grid = presets['Full'](cols, rows)
+      grid = presets['Empty'](cols, rows)
       undoStack.length = 0
       redoStack.length = 0
     }
