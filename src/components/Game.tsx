@@ -487,7 +487,7 @@ export function Game() {
 
   return (
     <div style={{ position: 'relative', width: '100%', height: '100%' }}>
-      <canvas ref={canvasRef} style={{ touchAction: 'none', cursor: mode === 'editor' ? 'crosshair' : 'none' }} />
+      <canvas ref={canvasRef} style={{ touchAction: 'none', cursor: mode === 'editor' || (mode === 'game' && gameState !== 'playing') ? 'crosshair' : 'none' }} />
       {(mode === 'editor' || (mode === 'game' && gameState !== 'playing')) && (
         <div className="toolbar">
           {mode === 'editor' ? (

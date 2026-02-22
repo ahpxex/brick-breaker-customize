@@ -16,8 +16,8 @@ export const presets: Record<string, PresetFn> = {
   }),
   Heart: (cols, rows) => {
     const grid: CellType[] = Array(cols * rows).fill(0)
-    const cx = cols / 2, cy = rows / 2
-    const s = Math.min(cols, rows) / 2
+    const cx = cols / 2, cy = rows * 0.45
+    const s = Math.min(cols, rows) * 0.4
     for (let r = 0; r < rows; r++) {
       for (let c = 0; c < cols; c++) {
         const x = (c - cx) / s

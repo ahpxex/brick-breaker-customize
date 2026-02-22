@@ -188,22 +188,42 @@ export class GameEngine {
       }
 
       if (!hitPaddle) {
-        for (const brick of this.bricks) {
-          if (!brick.alive) continue
-          const nx = clamp(b.x, brick.x, brick.x + BRICK_SIZE)
-          const ny = clamp(b.y, brick.y, brick.y + BRICK_SIZE)
-          const dx = b.x - nx
-          const dy = b.y - ny
-          if (dx * dx + dy * dy <= BALL_R * BALL_R) {
-            if (!brick.solid) {
-              brick.alive = false
-              this.score += 10
-              this.maybeDropPerk(brick.x + BRICK_SIZE / 2, brick.y + BRICK_SIZE / 2)
+        for (let iter = 0; iter < 3; iter++) {
+          let hit = false
+          for (const brick of this.bricks) {
+            if (!brick.alive) continue
+            const nx = clamp(b.x, brick.x, brick.x + BRICK_SIZE)
+            const ny = clamp(b.y, brick.y, brick.y + BRICK_SIZE)
+            let dx = b.x - nx
+            let dy = b.y - ny
+            const dist2 = dx * dx + dy * dy
+            if (dist2 <= BALL_R * BALL_R) {
+              if (!brick.solid) {
+                brick.alive = false
+                this.score += 10
+                this.maybeDropPerk(brick.x + BRICK_SIZE / 2, brick.y + BRICK_SIZE / 2)
+              }
+              // if ball center is inside brick, use entry direction to escape
+              if (dist2 < 0.001) {
+                dx = -b.dx; dy = -b.dy
+                const len = Math.sqrt(dx * dx + dy * dy) || 1
+                dx /= len; dy /= len
+                b.x = nx + dx * BALL_R
+                b.y = ny + dy * BALL_R
+              } else {
+                const dist = Math.sqrt(dist2)
+                b.x += (dx / dist) * (BALL_R - dist)
+                b.y += (dy / dist) * (BALL_R - dist)
+              }
+              if (iter === 0) {
+                if (Math.abs(dx) > Math.abs(dy)) b.dx = Math.abs(b.dx) * (dx > 0 ? 1 : -1)
+                else b.dy = Math.abs(b.dy) * (dy > 0 ? 1 : -1)
+              }
+              hit = true
+              break
             }
-            if (Math.abs(dx) > Math.abs(dy)) b.dx *= -1
-            else b.dy *= -1
-            break
           }
+          if (!hit) break
         }
       }
     }
