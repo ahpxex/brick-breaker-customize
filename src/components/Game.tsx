@@ -71,6 +71,7 @@ export function Game() {
     const keys = new Set<string>()
     let lastTime = 0
     let painting = false
+    let lastPaintBlock = { bc: -1, br: -1 }
 
     const cellAt = (ex: number, ey: number) => {
       const step = BRICK_SIZE + BRICK_GAP
@@ -97,13 +98,38 @@ export function Game() {
       }
     }
 
-    const paintAt = (cc: number, rc: number) => {
+    const blockId = (cc: number, rc: number) => {
+      const bs = stateRef.current.radius + 1
+      return { bc: Math.floor(cc / bs), br: Math.floor(rc / bs) }
+    }
+
+    const paintBlock = (cc: number, rc: number) => {
+      const id = blockId(cc, rc)
+      if (id.bc === lastPaintBlock.bc && id.br === lastPaintBlock.br) return
+      lastPaintBlock = id
+      pushUndo()
       const { minC, minR, maxC, maxR } = blockRange(cc, rc)
       const v = cellValue()
       for (let r = minR; r <= maxR; r++)
         for (let c = minC; c <= maxC; c++)
           grid[r * cols + c] = v
     }
+
+    const paintLine = (c0: number, r0: number, c1: number, r1: number) => {
+      let dc = Math.abs(c1 - c0), dr = Math.abs(r1 - r0)
+      let sc = c0 < c1 ? 1 : -1, sr = r0 < r1 ? 1 : -1
+      let err = dc - dr
+      let c = c0, r = r0
+      while (true) {
+        paintBlock(c, r)
+        if (c === c1 && r === r1) break
+        const e2 = 2 * err
+        if (e2 > -dr) { err -= dr; c += sc }
+        if (e2 < dc) { err += dc; r += sr }
+      }
+    }
+
+    let lastCell: { c: number; r: number } | null = null
 
     const fillRect = (c1: number, r1: number, c2: number, r2: number) => {
       const minC = Math.max(0, Math.min(c1, c2)), maxC = Math.min(cols - 1, Math.max(c1, c2))
@@ -131,9 +157,10 @@ export function Game() {
         const cell = cellAt(e.clientX, e.clientY)
         if (!cell) return
         if (stateRef.current.drawMode === 'free') {
-          pushUndo()
           painting = true
-          paintAt(cell.c, cell.r)
+          lastPaintBlock = { bc: -1, br: -1 }
+          paintBlock(cell.c, cell.r)
+          lastCell = cell
         } else {
           dragStart = cell
           dragEnd = cell
@@ -154,7 +181,9 @@ export function Game() {
         const cell = cellAt(e.clientX, e.clientY)
         hoverCell = cell || { c: -1, r: -1 }
         if (stateRef.current.drawMode === 'free' && painting && cell) {
-          paintAt(cell.c, cell.r)
+          if (lastCell) paintLine(lastCell.c, lastCell.r, cell.c, cell.r)
+          else paintBlock(cell.c, cell.r)
+          lastCell = cell
         } else if (stateRef.current.drawMode === 'area' && dragStart && cell) {
           dragEnd = cell
         }
@@ -171,6 +200,7 @@ export function Game() {
         dragEnd = null
       }
       painting = false
+      lastCell = null
     }
 
     const onKeyDown = (e: KeyboardEvent) => {
@@ -250,21 +280,6 @@ export function Game() {
 
       if (stateRef.current.mode === 'editor') {
         const step = BRICK_SIZE + BRICK_GAP
-        const bs = stateRef.current.radius + 1
-
-        // draw sub-grid lines when radius > 0
-        if (bs > 1) {
-          ctx.strokeStyle = 'rgba(255,255,255,0.08)'
-          ctx.lineWidth = 1
-          for (let c = bs; c < cols; c += bs) {
-            const x = BRICK_GAP + c * step - BRICK_GAP / 2
-            ctx.beginPath(); ctx.moveTo(x, BRICK_TOP); ctx.lineTo(x, BRICK_TOP + rows * step); ctx.stroke()
-          }
-          for (let r = bs; r < rows; r += bs) {
-            const y = BRICK_TOP + r * step - BRICK_GAP / 2
-            ctx.beginPath(); ctx.moveTo(BRICK_GAP, y); ctx.lineTo(BRICK_GAP + cols * step, y); ctx.stroke()
-          }
-        }
 
         for (let r = 0; r < rows; r++) {
           const hue = (r / rows) * 300
