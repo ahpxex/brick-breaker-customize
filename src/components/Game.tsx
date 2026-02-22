@@ -143,6 +143,8 @@ export function Game() {
     const startGame = () => {
       engine.loadGrid([...grid], cols, rows)
       engine.reset()
+      engine.state = 'playing'
+      engine.launch()
       stateRef.current.mode = 'game'
       setMode('game')
     }
