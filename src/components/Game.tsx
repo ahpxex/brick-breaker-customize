@@ -21,9 +21,22 @@ export function Game() {
   const [tool, setTool] = useState<EditorTool>('pen')
   const [drawMode, setDrawMode] = useState<DrawMode>('free')
   const [radius, setRadius] = useState(0)
-  const [preset, setPreset] = useState('Cross')
+  const [preset, setPreset] = useState(() => {
+    const saved = localStorage.getItem('bb_preset')
+    if (saved) {
+      const custom = JSON.parse(localStorage.getItem('bb_custom_presets') || '{}')
+      if (presets[saved] || custom[saved]) return saved
+    }
+    return 'Cross'
+  })
   const [lives, setLives] = useState(INITIAL_LIVES)
   const [speed, setSpeed] = useState(BALL_SPEED)
+  const [customPresets, setCustomPresets] = useState<Record<string, CellType[]>>(() => {
+    try { return JSON.parse(localStorage.getItem('bb_custom_presets') || '{}') } catch { return {} }
+  })
+  const [dropdownOpen, setDropdownOpen] = useState(false)
+  const [saveDialog, setSaveDialog] = useState(false)
+  const [saveName, setSaveName] = useState('')
   const stateRef = useRef({
     mode: 'editor' as 'editor' | 'game',
     tool: 'pen' as EditorTool,
@@ -39,6 +52,7 @@ export function Game() {
   useEffect(() => { stateRef.current.radius = radius }, [radius])
   useEffect(() => { stateRef.current.lives = lives }, [lives])
   useEffect(() => { stateRef.current.speed = speed }, [speed])
+  useEffect(() => { localStorage.setItem('bb_preset', preset) }, [preset])
 
   useEffect(() => {
     const canvas = canvasRef.current!
@@ -58,10 +72,25 @@ export function Game() {
       undoStack.push([...grid])
       redoStack.length = 0
     }
+    const persistGrid = () => {
+      localStorage.setItem('bb_grid', JSON.stringify({ cols, rows, grid }))
+    }
 
     const initGrid = (w: number, h: number) => {
       const d = getGridDims(w, h)
       cols = d.cols; rows = d.rows
+      const saved = localStorage.getItem('bb_grid')
+      if (saved) {
+        try {
+          const data = JSON.parse(saved)
+          if (data.cols === cols && data.rows === rows) {
+            grid = data.grid
+            undoStack.length = 0
+            redoStack.length = 0
+            return
+          }
+        } catch {}
+      }
       grid = presets['Cross'](cols, rows)
       undoStack.length = 0
       redoStack.length = 0
@@ -224,6 +253,7 @@ export function Game() {
       }
       painting = false
       lastCell = null
+      persistGrid()
     }
 
     const onKeyDown = (e: KeyboardEvent) => {
@@ -287,15 +317,59 @@ export function Game() {
     ;(window as any).__bb_playAgain = playAgain
     ;(window as any).__bb_setGrid = (name: string) => {
       pushUndo()
-      grid = presets[name](cols, rows)
+      const custom = JSON.parse(localStorage.getItem('bb_custom_presets') || '{}')
+      if (presets[name]) grid = presets[name](cols, rows)
+      else if (custom[name]) grid = custom[name]
+      persistGrid()
     }
     ;(window as any).__bb_undo = () => {
-      if (undoStack.length) { redoStack.push([...grid]); grid = undoStack.pop()! }
+      if (undoStack.length) { redoStack.push([...grid]); grid = undoStack.pop()!; persistGrid() }
     }
     ;(window as any).__bb_redo = () => {
-      if (redoStack.length) { undoStack.push([...grid]); grid = redoStack.pop()! }
+      if (redoStack.length) { undoStack.push([...grid]); grid = redoStack.pop()!; persistGrid() }
     }
     ;(window as any).__bb_setLives = (n: number) => { engine.lives = n }
+    ;(window as any).__bb_save = (name: string) => {
+      const custom = JSON.parse(localStorage.getItem('bb_custom_presets') || '{}')
+      custom[name] = [...grid]
+      localStorage.setItem('bb_custom_presets', JSON.stringify(custom))
+      const blob = new Blob([JSON.stringify({ name, cols, rows, grid })], { type: 'application/json' })
+      const a = document.createElement('a')
+      a.href = URL.createObjectURL(blob)
+      a.download = `${name}.json`
+      a.click()
+      URL.revokeObjectURL(a.href)
+    }
+    ;(window as any).__bb_load = (onLoaded: (name: string, grid: CellType[]) => void) => {
+      const input = document.createElement('input')
+      input.type = 'file'
+      input.accept = '.json'
+      input.onchange = () => {
+        const file = input.files?.[0]
+        if (!file) return
+        file.text().then(text => {
+          try {
+            const data = JSON.parse(text)
+            if (Array.isArray(data.grid)) {
+              const name = data.name || file.name.replace(/\.json$/, '')
+              pushUndo()
+              if (data.cols === cols && data.rows === rows) {
+                grid = data.grid
+              } else {
+                grid = data.grid.slice(0, cols * rows)
+                while (grid.length < cols * rows) grid.push(0)
+              }
+              persistGrid()
+              const custom = JSON.parse(localStorage.getItem('bb_custom_presets') || '{}')
+              custom[name] = [...grid]
+              localStorage.setItem('bb_custom_presets', JSON.stringify(custom))
+              onLoaded(name, [...grid])
+            }
+          } catch {}
+        })
+      }
+      input.click()
+    }
     ;(window as any).__bb_setSpeed = (n: number) => {
       const old = engine.ballSpeed
       engine.ballSpeed = n
@@ -476,8 +550,19 @@ export function Game() {
       delete (window as any).__bb_redo
       delete (window as any).__bb_setLives
       delete (window as any).__bb_setSpeed
+      delete (window as any).__bb_save
+      delete (window as any).__bb_load
     }
   }, [])
+
+  useEffect(() => {
+    if (!dropdownOpen) return
+    const close = (e: MouseEvent) => {
+      if (!(e.target as HTMLElement).closest?.('.tb-dropdown, .tb-select')) setDropdownOpen(false)
+    }
+    window.addEventListener('pointerdown', close)
+    return () => window.removeEventListener('pointerdown', close)
+  }, [dropdownOpen])
 
   const tools: { key: EditorTool; label: string }[] = [
     { key: 'pen', label: 'Pen' },
@@ -519,18 +604,49 @@ export function Game() {
               <button className="tb-btn" onClick={() => (window as any).__bb_undo?.()}>Undo</button>
               <button className="tb-btn" onClick={() => (window as any).__bb_redo?.()}>Redo</button>
               <span className="tb-sep" />
-              <select
-                className="tb-select"
-                value={preset}
-                onChange={e => {
-                  setPreset(e.target.value)
-                  ;(window as any).__bb_setGrid?.(e.target.value)
-                }}
-              >
-                {presetNames.map(n => <option key={n} value={n}>{n}</option>)}
-              </select>
+              <div style={{ position: 'relative' }}>
+                <div className="tb-select" onClick={() => setDropdownOpen(!dropdownOpen)}>
+                  {preset} &#9662;
+                </div>
+                {dropdownOpen && (
+                  <div className="tb-dropdown">
+                    {presetNames.map(n => (
+                      <div key={n} className={`tb-dropdown-item${preset === n ? ' active' : ''}`}
+                        onClick={() => { setPreset(n); setDropdownOpen(false); (window as any).__bb_setGrid?.(n) }}
+                      >{n}</div>
+                    ))}
+                    {Object.keys(customPresets).length > 0 && <div className="tb-dropdown-sep" />}
+                    {Object.keys(customPresets).map(n => (
+                      <div key={n} className={`tb-dropdown-item${preset === n ? ' active' : ''}`}
+                        onClick={() => { setPreset(n); setDropdownOpen(false); (window as any).__bb_setGrid?.(n) }}
+                      >
+                        {n}
+                        <span className="delete-btn" onClick={e => {
+                          e.stopPropagation()
+                          const next = { ...customPresets }
+                          delete next[n]
+                          setCustomPresets(next)
+                          localStorage.setItem('bb_custom_presets', JSON.stringify(next))
+                        }}>x</span>
+                      </div>
+                    ))}
+                    <div className="tb-dropdown-sep" />
+                    <div className="tb-dropdown-item" onClick={() => {
+                      setDropdownOpen(false)
+                      setSaveName('')
+                      setSaveDialog(true)
+                    }}>Save as...</div>
+                    <div className="tb-dropdown-item" onClick={() => {
+                      setDropdownOpen(false)
+                      ;(window as any).__bb_load?.((name: string) => {
+                        setCustomPresets(JSON.parse(localStorage.getItem('bb_custom_presets') || '{}'))
+                        setPreset(name)
+                      })
+                    }}>Load file...</div>
+                  </div>
+                )}
+              </div>
               <span className="tb-sep" />
-              <label className="tb-label">Lives:{lives}</label>
               <input
                 type="range" min={1} max={20} value={lives}
                 className="tb-range"
@@ -570,6 +686,41 @@ export function Game() {
       {mode === 'editor' && (
         <div className="shortcut-hint">
           Ctrl+Z undo / Ctrl+Shift+Z redo / +/- radius
+        </div>
+      )}
+      {saveDialog && (
+        <div className="dialog-overlay" onClick={() => setSaveDialog(false)}>
+          <div className="dialog" onClick={e => e.stopPropagation()}>
+            <div className="dialog-title">Save Map</div>
+            <input
+              className="dialog-input"
+              placeholder="Map name"
+              value={saveName}
+              autoFocus
+              onChange={e => setSaveName(e.target.value)}
+              onKeyDown={e => {
+                if (e.key === 'Enter' && saveName.trim()) {
+                  const n = saveName.trim()
+                  ;(window as any).__bb_save?.(n)
+                  setCustomPresets(JSON.parse(localStorage.getItem('bb_custom_presets') || '{}'))
+                  setPreset(n)
+                  setSaveDialog(false)
+                }
+                if (e.key === 'Escape') setSaveDialog(false)
+              }}
+            />
+            <div className="dialog-actions">
+              <button className="tb-btn" onClick={() => setSaveDialog(false)}>Cancel</button>
+              <button className="tb-btn play-btn" onClick={() => {
+                if (!saveName.trim()) return
+                const n = saveName.trim()
+                ;(window as any).__bb_save?.(n)
+                setCustomPresets(JSON.parse(localStorage.getItem('bb_custom_presets') || '{}'))
+                setPreset(n)
+                setSaveDialog(false)
+              }}>Save</button>
+            </div>
+          </div>
         </div>
       )}
     </div>
